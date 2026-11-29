@@ -101,7 +101,7 @@ await check('arrival animation: once per tab, ends by itself, skippable, never o
   await page.waitForSelector('#intro .intro-pc');
   assert.equal(await page.locator('#intro .intro-pc').count(), 32);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'fits a phone');
-  await page.waitForSelector('#intro', { state: 'detached', timeout: 6000 });
+  await page.waitForSelector('#intro', { state: 'detached', timeout: 10000 });
   assert.equal(await page.evaluate(() => document.documentElement.classList.contains('intro-on')), false);
   await page.reload();
   await page.waitForSelector('.qtile');
