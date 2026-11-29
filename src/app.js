@@ -722,7 +722,14 @@ export async function createApp(opts = {}) {
   app.get('/vendor/chess.js', (req, res) => {
     res.type('application/javascript').sendFile(path.join(ROOT, 'node_modules/chess.js/dist/esm/chess.js'));
   });
-  app.use(express.static(path.join(ROOT, 'public'), { index: false, maxAge: config.prod ? '1h' : 0 }));
+  // Scripts and styles are checked with the server on every load (a 304
+  // when unchanged), so a deploy never leaves a browser mixing old and new
+  // files. Fonts, pieces and icons can sit in the cache for an hour.
+  app.use(express.static(path.join(ROOT, 'public'), {
+    index: false,
+    maxAge: config.prod ? '1h' : 0,
+    setHeaders(res, file) { if (/\.(js|css)$/.test(file)) res.setHeader('Cache-Control', 'no-cache'); },
+  }));
   // The house bots are gone; old links land on the lobby.
   app.get(/^\/bots(\/.*)?$/, (req, res) => res.redirect(301, '/'));
   app.get(/^\/(?!api|ws|vendor).*/, (req, res) => res.sendFile(path.join(ROOT, 'public/index.html')));

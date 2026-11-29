@@ -45,6 +45,18 @@ async function play(g, sans) {
   }
 }
 
+test('scripts and styles are revalidated on every load; the page loads the arrival animation first', async () => {
+  for (const f of ['/css/app.css', '/js/app.js', '/js/intro.js']) {
+    const r = await fetch(app.base + f);
+    assert.equal(r.status, 200, f);
+    assert.equal(r.headers.get('cache-control'), 'no-cache', f);
+  }
+  const piece = await fetch(app.base + '/pieces/wK.svg');
+  assert.notEqual(piece.headers.get('cache-control'), 'no-cache');
+  const html = await (await fetch(app.base + '/')).text();
+  assert.match(html, /<body>\s*<script src="\/js\/intro\.js\?v=\d+"><\/script>/);
+});
+
 test('registration rules, CSRF header, sessions', async () => {
   const c = new Client(app.base);
   await c.req('/api/config');
