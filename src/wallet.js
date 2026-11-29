@@ -119,15 +119,35 @@ export function createWallet(ctx) {
     return { coin, address: row.address, qr: await qr(row.address) };
   }
 
+  // The next xpub address nobody has used. One that already has payments on
+  // it is skipped: the watcher credits every payment an address has ever
+  // received, so handing it out again would pay its old deposits to the new
+  // player. That happened once the database was wiped and the counter
+  // started over at 0.
+  async function freshBtcAddress() {
+    for (let tries = 0; tries < 100; tries++) {
+      const index = config.btcStartIndex + (await db.nextId(btcKey)) - 1;
+      const address = btc.address(index);
+      if (await db.deposit_addresses.findOne({ address }, { projection: { _id: 1 } })) continue;
+      let used;
+      try { used = await btcApi.used(address); } catch (e) {
+        console.error('bitcoin address check', e.message);
+        throw Object.assign(new MoneyError('unavailable', 'Could not get a deposit address right now. Try again in a minute.'), { status: 503 });
+      }
+      if (!used) return { address, index };
+      console.warn(`skipped bitcoin address #${index}: it already has transactions`);
+    }
+    throw Object.assign(new MoneyError('unavailable', 'No unused deposit address found. Contact support.'), { status: 503 });
+  }
+
   async function btcAddress(userId) {
     const t = now();
     let row = await db.deposit_addresses.findOne({ user_id: userId, coin: btcKey });
     if (row) {
       await db.deposit_addresses.update({ _id: row.id }, { $set: { last_shown_at: t } });
     } else {
-      const index = config.btcStartIndex + (await db.nextId(btcKey)) - 1;
-      row = { address: btc.address(index), index };
-      await db.deposit_addresses.insert({ user_id: userId, coin: btcKey, address: row.address, index, created_at: t, last_shown_at: t });
+      row = await freshBtcAddress();
+      await db.deposit_addresses.insert({ user_id: userId, coin: btcKey, address: row.address, index: row.index, created_at: t, last_shown_at: t });
     }
     return {
       coin: 'BTC', address: row.address, qr: await qr(`bitcoin:${row.address}`),

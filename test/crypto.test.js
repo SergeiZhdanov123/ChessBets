@@ -5,6 +5,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { MongoClient } from 'mongodb';
 import { boot, Client, checkBooks, testMongo, testDbName } from './helpers.js';
+import { btcWallet, btcAddressOk } from '../src/chain.js';
 
 // BIP84 test vector (the "abandon ... about" mnemonic): account zpub and
 // its first two receive addresses.
@@ -14,7 +15,7 @@ const ADDR1 = 'bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g';
 const TRON = 'TQE21ewYVRY1wQGxgn7boLD3P3s236Q5ys';
 const USDT = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
 
-const chain = { tip: 900_000, btc: [], tron: [], usd: 80_000, hits: 0 };
+const chain = { tip: 900_000, btc: [], tron: [], usd: 80_000, hits: 0, btcDown: false };
 let seq = 0;
 const hex = () => (++seq).toString(16).padStart(64, 'a');
 function btcTx(outputs, height = null) {
@@ -31,6 +32,7 @@ function usdtTx(micro, { at = Date.now(), contract = USDT, to = TRON } = {}) {
 const fake = http.createServer((req, res) => {
   chain.hits++;
   const u = new URL(req.url, 'http://x');
+  if (chain.btcDown && u.pathname.startsWith('/btc/')) { res.writeHead(502); return res.end('{}'); }
   const send = (j) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(typeof j === 'string' ? j : JSON.stringify(j)); };
   if (u.pathname === '/btc/blocks/tip/height') return send(String(chain.tip));
   const a = /^\/btc\/address\/([^/]+)\/txs$/.exec(u.pathname);
@@ -311,6 +313,41 @@ test('bitcoin: a payment that vanishes before confirming is marked dropped, and 
   t.status = { confirmed: true, block_height: chain.tip - 1 };
   await sweep();
   assert.equal(await mo.balance(), Math.floor((20_000 * chain.usd) / 1e6));
+  await checkBooks(app.ctx.db);
+});
+
+test('bitcoin: an address that was already paid is never handed out again', async () => {
+  // A wiped database starts the address counter over, and the next address
+  // may hold an old deposit. Crediting it to the new player would pay out
+  // money they never sent.
+  const w = btcWallet(ZPUB);
+  const next = await app.ctx.db.deposit_addresses.count({ index: { $exists: true } });
+  const paid = w.address(next);
+  btcTx([[paid, 40_000]], chain.tip - 50);
+
+  const pat = await player('pat');
+  const r = await pat.req('/api/wallet/address', { coin: 'BTC' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.notEqual(r.data.address, paid);
+  assert.equal(r.data.address, w.address(next + 1));
+  await sweep();
+  await pat.req('/api/wallet/refresh', {});
+  assert.equal(await pat.balance(), 0);
+  assert.equal((await pat.req('/api/wallet')).data.deposits.length, 0);
+  assert.equal(await app.ctx.db.deposit_addresses.count({ address: paid }), 0);
+
+  // No explorer answering: no address rather than one nobody checked.
+  chain.btcDown = true;
+  const quinn = await player('quinn');
+  try {
+    const down = await quinn.req('/api/wallet/address', { coin: 'BTC' });
+    assert.equal(down.status, 503, JSON.stringify(down.data));
+  } finally {
+    chain.btcDown = false;
+  }
+  const up = await quinn.req('/api/wallet/address', { coin: 'BTC' });
+  assert.equal(up.status, 200);
+  assert.ok(btcAddressOk(up.data.address));
   await checkBooks(app.ctx.db);
 });
 

@@ -108,6 +108,8 @@ export function esplora(bases) {
   }
   return {
     tip: async () => Number(await get('/blocks/tip/height')),
+    // True once any transaction, confirmed or not, has touched the address.
+    used: async (address) => (await get(`/address/${encodeURIComponent(address)}/txs`)).length > 0,
     // Payments to one address: [{ txid, sats, height|null }]. Newest first;
     // the explorers return every unconfirmed one and the latest 25
     // confirmed, which is plenty for a deposit address.

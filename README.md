@@ -50,6 +50,7 @@ How it works:
 - Withdrawals wait in Admin > Payments: send the coins from Electrum or your Tron wallet, paste the txid, and press Mark sent (the 5% fee goes to the house then). Decline returns the full amount to the player.
 - If an account is suspended while it has withdrawals waiting, they stay in the list marked suspended, because you may already have sent the coins. Mark sent if you did; otherwise press Forfeit, which moves the amount to the house.
 - An unconfirmed bitcoin payment that the explorers stop listing for 30 minutes (replaced or dropped by the network) is marked "Not confirmed" for the player. If it reappears, it carries on as normal.
+- A new player never gets an address that already has a transaction on it; the server asks the explorer first and skips it. Without that, wiping the database would start the address numbers over and old deposits would be credited to whoever got those addresses next (this happened once, on Nov 1 2026). If no explorer answers, the player is asked to try again in a minute.
 - Wallet apps only look 20 unused addresses ahead. If many players open the deposit screen without paying, Admin warns you and gives the Electrum console line that makes it look further.
 
 Real-money wagering is regulated almost everywhere. Get legal advice before you switch this on.
