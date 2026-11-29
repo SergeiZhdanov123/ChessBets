@@ -18,7 +18,9 @@ await new Promise((r) => server.stdout.on('data', (d) => String(d).includes('run
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   for (const [tag, viewport] of [['desk', { width: 1366, height: 860 }], ['phone', { width: 390, height: 844 }]]) {
-    const page = await (await browser.newContext({ viewport, deviceScaleFactor: 2 })).newPage();
+    const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2 });
+    await ctx.addInitScript(() => { try { sessionStorage.setItem('cb_intro', '1'); } catch {} }); // skip the arrival animation
+    const page = await ctx.newPage();
     await page.goto(base + '/');
     await page.click(tag === 'desk' ? '#loginBtn' : '#regBtn');
     await page.waitForSelector('.auth-form');

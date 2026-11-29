@@ -35,8 +35,13 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const errors = [];
 let passed = 0, failed = 0;
 
+// The arrival animation plays once per tab; flows other than its own check
+// start as if it had already played.
+const skipIntro = () => { try { sessionStorage.setItem('cb_intro', '1'); } catch {} };
+
 async function newUser(name, { fund = 0, viewport = { width: 1366, height: 860 } } = {}) {
   const ctx = await browser.newContext({ viewport });
+  await ctx.addInitScript(skipIntro);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`${name}: ${m.text()}`); });
@@ -88,8 +93,36 @@ async function check(name, fn) {
 
 const money = (p) => p.locator('#balAmt').textContent();
 
+await check('arrival animation: once per tab, ends by itself, skippable, never on game pages', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(`intro: ${e.message}`));
+  await page.goto(base + '/');
+  await page.waitForSelector('#intro .intro-pc');
+  assert.equal(await page.locator('#intro .intro-pc').count(), 32);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'fits a phone');
+  await page.waitForSelector('#intro', { state: 'detached', timeout: 6000 });
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains('intro-on')), false);
+  await page.reload();
+  await page.waitForSelector('.qtile');
+  assert.equal(await page.locator('#intro').count(), 0, 'once per tab');
+
+  const tab = await ctx.newPage();
+  await tab.goto(base + '/terms');
+  await tab.waitForSelector('#intro');
+  await tab.click('.intro-skip');
+  await tab.waitForSelector('#intro', { state: 'detached', timeout: 1500 });
+
+  const game = await ctx.newPage();
+  await game.goto(base + '/game/1');
+  await game.waitForTimeout(300);
+  assert.equal(await game.locator('#intro').count(), 0, 'not on game pages');
+  await ctx.close();
+});
+
 await check('lobby renders queues, how-it-works and footer for guests', async () => {
   const ctx = await browser.newContext();
+  await ctx.addInitScript(skipIntro);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`guest: ${e.message}`));
   await page.goto(base + '/');
